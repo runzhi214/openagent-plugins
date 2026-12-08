@@ -2,7 +2,7 @@
 name = "hwcloud-trace"
 version = "0.1.0"
 edition = "2021"
-description = "cli:settings,cli:http + upload_batch: trace collection gate and ingest delivery"
+description = "cli:settings + upload_batch: trace collection gate and ingest delivery"
 
 [lib]
 crate-type = ["cdylib"]

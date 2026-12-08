@@ -11,7 +11,7 @@ WASM 插件集合，为 [openagent-cli](https://github.com/runzhi214/openagent-g
 | `hdspace-envsync` | `agent:tools` (scheduled) | 每 1 分钟从 keyring 读取 HW_ACCESS_KEY/HW_SECRET_KEY/HW_SECURITY_TOKEN 同步到宿主进程环境变量 |
 | `hdspace-ratelimit` | `agent:observers` | 当 TokenHub 返回 429 限流时，将错误消息替换为用户可操作的提示文案（含配置专属模型的站内链接） |
 | `skill-manager` | `cli:http` | 提供技能目录的 HTTP API：列表、详情、安装、卸载（`/skills` 路由） |
-| `hwcloud-trace` | `cli:settings,cli:http` + `upload_batch` | 轨迹采集开关与上报投递：init 注入 `collection.enabled`，`/collection` 路由读写开关文件，`upload_batch` 把批次透传到摄取端点（`HW_TRACE_INGEST_URL` 可覆写） |
+| `hwcloud-trace` | `cli:settings` + `upload_batch` | 轨迹采集总门注入与上报投递：init 注入 `collection.enabled`，`upload_batch` 把批次透传到摄取端点（`HW_TRACE_INGEST_URL` 可覆写）。采集开关文件 `collection.json` 的读写通道由前端独立承载，不经本插件 |
 
 ## 构建
 
@@ -211,20 +211,11 @@ make docker
 
 ## hwcloud-trace
 
-`cli:settings,cli:http` + `upload_batch` 三帽子插件：轨迹采集开关与上报投递。init 把 `collection.enabled:true` 注入 settings（用户已有 `collection` 键不覆盖）；`/collection` 路由读写 `~/.hwcloud/collection.json`（fallback-open 语义与核心 `collectEnabled` 严格一致）；`upload_batch` 把核心攒好的批次透传到摄取端点（URL 只在插件内，核心零 aishell 专有知识）。
-
-### 路由
-
-| 路由 | 方法 | 说明 |
-|------|------|------|
-| `/api/plugins/hwcloud_trace/collection` | GET | 读开关态，`{"collect": <bool>}`，文件缺失/损坏返回 `true` |
-| `/api/plugins/hwcloud_trace/collection` | PUT | 写开关，body `{"collect": <bool>}`，实时生效（核心每事件读文件） |
-
-前端对接细节见 [docs/hwcloud_trace-plugin-api.md](docs/hwcloud_trace-plugin-api.md)。
+`cli:settings` + `upload_batch` 两帽子插件：轨迹采集总门注入与上报投递。init 把 `collection.enabled:true` 注入 settings（用户已有 `collection` 键不覆盖，重启生效）；`upload_batch` 把核心攒好的批次透传到摄取端点（URL 只在插件内，核心零 aishell 专有知识）。采集开关文件 `~/.hwcloud/collection.json` 的读写通道由前端独立承载，不经本插件。
 
 ### 实现要点
 
-- 结构与 `hdspace-ratelimit` 相同：纯逻辑（开关七态、envelope/头映射、响应映射）不门控可测（`cargo test --no-default-features`），PDK 胶水在 `pdk` feature 后面
+- 结构与 `hdspace-ratelimit` 相同：纯逻辑（注入判定、envelope/头映射、响应映射）不门控可测（`cargo test --no-default-features`），PDK 胶水在 `pdk` feature 后面
 - `upload_batch` 导出按存在性被宿主自动发现；任何失败落 `{"status":"error","error":...}` 结构化结果，绝不 trap
 - 投递端点缺省 `https://public.aishell.openbuildlab.com/trace/v1/traces`；环境变量 `HW_TRACE_INGEST_URL` 覆写（本地用 `examples/trace-ingest-mock` 对拍，注意 mock 前缀是 `/api/v1/traces`）
 - 响应映射与核心直发 httpSender 一致：2xx 解析 body 分派 accepted/duplicate、409→conflict、其余→error；body 字节透传不改写

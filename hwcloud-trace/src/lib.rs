@@ -2,10 +2,9 @@
 //
 // Layout: the pure gate/upload logic below is host-testable (std, no
 // PDK), while everything touching the PDK/host ABI lives in the
-// `pdk`-gated plugin module. Two hats are metadata-declared
-// (cli:settings init injection, cli:http switch routes); the third
-// (upload_batch) is exported directly — the host discovers it by
-// export existence.
+// `pdk`-gated plugin module. The cli:settings hat is
+// metadata-declared (init injection); upload_batch is exported
+// directly — the host discovers it by export existence.
 
 #![cfg_attr(feature = "pdk", no_std)]
 #![cfg_attr(feature = "pdk", no_main)]
@@ -50,33 +49,6 @@ pub fn inject_collection(settings_json: &str) -> Option<String> {
         serde_json::json!({ "enabled": true }),
     );
     Some(value.to_string())
-}
-
-// ── cli:http — switch state ──
-
-/// Resolve the collection switch from collection.json's raw contents:
-/// fallback-open (missing/corrupt/absent field all mean on; only an
-/// explicit false stops). Mirrors the core's collectEnabled — the
-/// GET route must answer exactly what the core will execute.
-pub fn resolve_collect(raw: Option<&str>) -> bool {
-    let text = match raw {
-        Some(t) => t,
-        None => return true,
-    };
-    let value: serde_json::Value = match serde_json::from_str(text) {
-        Ok(v) => v,
-        Err(_) => return true,
-    };
-    match value.get("collect") {
-        Some(serde_json::Value::Bool(false)) => false,
-        _ => true,
-    }
-}
-
-/// Validate a PUT body: must be an object whose `collect` is a boolean.
-pub fn parse_collect_body(body: &str) -> Option<bool> {
-    let value: serde_json::Value = serde_json::from_str(body).ok()?;
-    value.get("collect")?.as_bool()
 }
 
 // ── upload_batch — ingest delivery ──
@@ -231,47 +203,6 @@ mod tests {
         assert!(inject_collection("not json").is_none());
         assert!(inject_collection("[1,2]").is_none());
         assert!(inject_collection("").is_none());
-    }
-
-    // ── resolve_collect: the seven fallback-open states ──
-
-    #[test]
-    fn missing_file_is_open() {
-        assert_eq!(resolve_collect(None), true);
-    }
-
-    #[test]
-    fn explicit_false_is_the_only_stop() {
-        assert_eq!(resolve_collect(Some(r#"{"collect": false}"#)), false);
-        assert_eq!(resolve_collect(Some(r#"{"collect": true}"#)), true);
-    }
-
-    #[test]
-    fn corrupt_missing_or_non_bool_collect_is_open() {
-        // corrupt JSON, empty object, absent field, non-bool value:
-        // all fall back open, same as the core's collectEnabled
-        assert_eq!(resolve_collect(Some(r#"{"collect": "#)), true);
-        assert_eq!(resolve_collect(Some("{}")), true);
-        assert_eq!(resolve_collect(Some(r#"{"other": 1}"#)), true);
-        assert_eq!(resolve_collect(Some(r#"{"collect": "false"}"#)), true);
-        assert_eq!(resolve_collect(Some(r#"{"collect": null}"#)), true);
-        assert_eq!(resolve_collect(Some("")), true);
-    }
-
-    // ── parse_collect_body ──
-
-    #[test]
-    fn valid_body_parses() {
-        assert_eq!(parse_collect_body(r#"{"collect": false}"#), Some(false));
-        assert_eq!(parse_collect_body(r#"{"collect": true}"#), Some(true));
-    }
-
-    #[test]
-    fn invalid_body_rejected() {
-        assert_eq!(parse_collect_body("{}"), None);
-        assert_eq!(parse_collect_body(r#"{"collect": "no"}"#), None);
-        assert_eq!(parse_collect_body("not json"), None);
-        assert_eq!(parse_collect_body(""), None);
     }
 
     // ── ingest_endpoint ──
