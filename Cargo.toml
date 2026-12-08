@@ -6,6 +6,7 @@ members = [
     "hdspace-envsync",
     "hdspace-ratelimit",
     "skill-manager",
+    "hwcloud-trace",
 ]
 resolver = "2"
 
